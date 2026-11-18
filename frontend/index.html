@@ -443,81 +443,16 @@
             font-size: 0.82rem;
         }
 
-        /* Reviewer panel */
-        .review-toggle {
-            margin-top: 14px;
-            background: transparent;
-            border: 1px solid #334155;
-            color: #94a3b8;
-            padding: 6px 12px;
-            border-radius: 8px;
-            font-size: 0.82rem;
-            cursor: pointer;
-        }
-        .review-toggle:hover { border-color: #475569; color: #cbd5e1; }
-        .review-count {
+        /* Link through to the dedicated reviewer dashboard */
+        .review-link {
             display: inline-block;
-            min-width: 18px;
-            padding: 0 6px;
-            margin-left: 6px;
-            border-radius: 9px;
-            background: #eab308;
-            color: #1e293b;
-            font-weight: 600;
-            font-size: 0.75rem;
-        }
-        .review-count.empty { background: #334155; color: #94a3b8; }
-        .review-panel {
-            display: none;
-            margin-top: 16px;
-            padding: 16px;
-            background: #0f172a;
-            border: 1px solid #1e293b;
-            border-radius: 12px;
-        }
-        .review-panel.show { display: block; }
-        .review-panel-title { margin: 0 0 12px; font-size: 1rem; color: #e2e8f0; }
-        .review-item {
-            border: 1px solid #1e293b;
-            border-radius: 10px;
-            padding: 12px;
-            margin-bottom: 12px;
-        }
-        .review-item h4 { margin: 0 0 4px; color: #f1f5f9; }
-        .review-item .ri-meta { color: #94a3b8; font-size: 0.8rem; margin-bottom: 8px; }
-        .review-item textarea {
-            width: 100%;
-            box-sizing: border-box;
-            background: #0b1120;
-            border: 1px solid #334155;
-            color: #e2e8f0;
-            border-radius: 8px;
-            padding: 8px;
+            margin-top: 14px;
             font-size: 0.85rem;
-            margin-bottom: 8px;
-            resize: vertical;
+            color: #94a3b8;
+            text-decoration: none;
+            border-bottom: 1px solid #334155;
         }
-        .review-item .ri-brief {
-            max-height: 140px;
-            overflow-y: auto;
-            white-space: pre-wrap;
-            font-size: 0.8rem;
-            color: #cbd5e1;
-            background: #0b1120;
-            border-radius: 8px;
-            padding: 8px;
-            margin-bottom: 8px;
-        }
-        .review-item button {
-            background: #22c55e;
-            border: none;
-            color: #052e16;
-            font-weight: 600;
-            padding: 6px 14px;
-            border-radius: 8px;
-            cursor: pointer;
-        }
-        .review-empty { color: #64748b; font-size: 0.85rem; }
+        .review-link:hover { color: #cbd5e1; border-color: #475569; }
 
         /* Evidence & sources */
         .evidence-section { margin-top: 28px; }
@@ -596,15 +531,7 @@
 
             <div class="quick-select" id="quickSelectContainer"></div>
 
-            <button id="reviewToggle" class="review-toggle" onclick="toggleReviewPanel()">
-                Review queue <span id="reviewCount" class="review-count">0</span>
-            </button>
-        </div>
-
-        <!-- Reviewer Panel (solo reviewer) -->
-        <div class="review-panel" id="reviewPanel">
-            <h3 class="review-panel-title">Briefs pending human review</h3>
-            <div id="reviewList"></div>
+            <a class="review-link" href="review.html">Review queue &rarr;</a>
         </div>
 
         <!-- Error Banner -->
@@ -1040,81 +967,6 @@
                 handleSearch();
             }
         });
-
-        // ---------------------------------------------------------------
-        // Reviewer panel (solo reviewer)
-        // ---------------------------------------------------------------
-
-        async function refreshReviewCount() {
-            try {
-                const res = await fetch(`${API_BASE}/review-queue`);
-                if (!res.ok) return;
-                const data = await res.json();
-                const badge = document.getElementById('reviewCount');
-                badge.textContent = data.count;
-                badge.classList.toggle('empty', data.count === 0);
-                return data;
-            } catch (e) {
-                console.error('Review count refresh failed:', e);
-            }
-        }
-
-        async function toggleReviewPanel() {
-            const panel = document.getElementById('reviewPanel');
-            const opening = !panel.classList.contains('show');
-            panel.classList.toggle('show', opening);
-            if (opening) await loadReviewQueue();
-        }
-
-        async function loadReviewQueue() {
-            const list = document.getElementById('reviewList');
-            list.innerHTML = '<div class="review-empty">Loading…</div>';
-            const data = await refreshReviewCount();
-            if (!data || data.count === 0) {
-                list.innerHTML = '<div class="review-empty">Nothing pending review. 🎉</div>';
-                return;
-            }
-            list.innerHTML = '';
-            data.items.forEach((item) => list.appendChild(createReviewItem(item)));
-        }
-
-        function createReviewItem(item) {
-            const el = document.createElement('div');
-            el.className = 'review-item';
-            const overall = item.confidence ? item.confidence.overall : 'unknown';
-            el.innerHTML =
-                `<h4>${item.company}</h4>` +
-                `<div class="ri-meta">${item.cache_date} · overall confidence: ${overall}</div>` +
-                `<div class="ri-brief">${escapeHtml(item.brief)}</div>` +
-                `<textarea rows="2" placeholder="Reviewer notes / corrected brief (optional)"></textarea>` +
-                `<button>Approve</button>`;
-            const textarea = el.querySelector('textarea');
-            el.querySelector('button').addEventListener('click', () =>
-                approveBrief(item.id, textarea.value, el)
-            );
-            return el;
-        }
-
-        async function approveBrief(id, notes, el) {
-            const btn = el.querySelector('button');
-            btn.disabled = true;
-            btn.textContent = 'Saving…';
-            try {
-                const res = await fetch(`${API_BASE}/review/${id}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ notes: notes || null }),
-                });
-                if (!res.ok) throw new Error(`API error: ${res.status}`);
-                el.remove();
-                await loadReviewQueue();
-            } catch (e) {
-                console.error('Approve failed:', e);
-                btn.disabled = false;
-                btn.textContent = 'Retry';
-            }
-        }
-
         function escapeHtml(s) {
             const d = document.createElement('div');
             d.textContent = s || '';
@@ -1124,7 +976,6 @@
         // Initialize
         document.addEventListener('DOMContentLoaded', () => {
             initializeQuickSelect();
-            refreshReviewCount();
         });
     </script>
 </body>

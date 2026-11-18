@@ -14,8 +14,10 @@ from agents.scoring import compute_financial_health
 
 load_dotenv()
 
-NEO4J_CONNECT_TIMEOUT_S = float(os.getenv("NEO4J_CONNECT_TIMEOUT_S", "10"))
-NEO4J_RETRY_TIME_S = float(os.getenv("NEO4J_RETRY_TIME_S", "15"))
+from collector.settings import settings
+
+NEO4J_CONNECT_TIMEOUT_S = settings.NEO4J_CONNECT_TIMEOUT_S
+NEO4J_RETRY_TIME_S = settings.NEO4J_RETRY_TIME_S
 
 
 # ---------------------------------------------------------------------------

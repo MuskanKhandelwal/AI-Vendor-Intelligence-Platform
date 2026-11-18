@@ -1,6 +1,7 @@
 """Scrapes and normalises news articles and press releases for tracked AI vendors."""
 
 import json
+import logging
 import os
 import re
 import sys
@@ -16,11 +17,16 @@ from groq import BadRequestError, Groq
 
 sys.path.insert(0, os.path.dirname(__file__))
 import db
-from models import GROQ_MODEL, GROQ_REASONING_EFFORT
+try:  # collector/ on sys.path (running a collector script directly)
+    from settings import configure_logging, settings
+except ImportError:  # imported as collector.<module> from the project root
+    from collector.settings import configure_logging, settings
 import langfuse_helper
 from entity_filter import check_entity, news_query
 
 load_dotenv()
+
+log = logging.getLogger(__name__)
 
 SEED_FILE = Path(__file__).parent / "seed_companies.json"
 RATE_LIMIT_SLEEP = 1  # seconds between companies
@@ -211,7 +217,7 @@ def _unverified_default(title: str) -> dict:
 # Sprinting until a 429 and then sleeping wastes a request and, worse, used to
 # abort the whole run; spending from a local budget keeps the run moving.
 
-TOKENS_PER_MINUTE = int(os.getenv("GROQ_TOKENS_PER_MINUTE", "8000"))
+TOKENS_PER_MINUTE = settings.GROQ_TOKENS_PER_MINUTE
 # Above this, a 429 is real exhaustion (a daily/quota wall) rather than the
 # per-minute window rolling over, which clears in seconds.
 THROTTLE_WAIT_CEILING_S = 300
@@ -236,7 +242,7 @@ def _await_token_budget(expected_tokens: int = 2000) -> None:
         return
     wait = 60 - (now - _recent_calls[0][0]) + 0.5
     if wait > 0:
-        print(
+        log.warning(
             f"    [pacing] {used}/{TOKENS_PER_MINUTE} tokens used this minute, "
             f"waiting {wait:.0f}s"
         )
@@ -274,7 +280,7 @@ def classify_article(
         try:
             _await_token_budget()
             response = groq.chat.completions.create(
-                model=GROQ_MODEL,
+                model=settings.GROQ_MODEL,
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"},
                 # v3 emits quoted_evidence + grammatical_role before the verdict.
@@ -284,7 +290,7 @@ def classify_article(
                 temperature=0,
                 # gpt-oss models emit reasoning tokens before the answer. "low"
                 # roughly halves them; the classification is unchanged.
-                reasoning_effort=GROQ_REASONING_EFFORT,
+                reasoning_effort=settings.GROQ_REASONING_EFFORT,
             )
             _record_usage(response)
             json_text = response.choices[0].message.content.strip()
@@ -294,7 +300,7 @@ def classify_article(
                 company_name=company_name,
                 prompt=prompt,
                 response_text=json_text,
-                model_name=GROQ_MODEL,
+                model_name=settings.GROQ_MODEL,
                 response=response,
                 headline=title,
                 signal_type=classification.get("signal_type"),
@@ -312,14 +318,14 @@ def classify_article(
                 # the run correct. A short one is the per-minute window
                 # rolling over, which previously also killed the run.
                 if wait is not None and wait > THROTTLE_WAIT_CEILING_S:
-                    print(
+                    log.error(
                         f"  [quota] Groq asked for {wait / 60:.0f} min - treating "
                         "as exhausted, stopping collection."
                     )
                     return _unverified_default(title), True, None
                 if attempts < max_attempts:
                     delay = (wait if wait is not None else 5.0) + 1.0
-                    print(
+                    log.warning(
                         f"    [throttle] per-minute limit, waiting {delay:.0f}s "
                         f"(attempt {attempts}/{max_attempts - 1})"
                     )
@@ -328,13 +334,13 @@ def classify_article(
                     continue
                 # Still throttled after every retry: skip this headline rather
                 # than abandon the remaining companies.
-                print(f"    [throttle] gave up on: {title[:60]}")
+                log.warning(f"[throttle] gave up on: {title[:60]}")
                 return _unverified_default(title), False, None
             # JSON-mode validation failure: the model ran out of tokens before
             # closing the object, or broke the schema. Distinct from a transient
             # error - it points at max_tokens or the prompt, so say so.
             elif isinstance(exc, BadRequestError) or "json_validate_failed" in error_message:
-                print(
+                log.error(
                     f"    [json validate failed] response truncated or off-schema "
                     f"(check max_tokens): {title[:60]}"
                 )
@@ -378,7 +384,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int, bool, int]:
         if not feed.entries:
             return 0, 0, False, 0
     except Exception as exc:
-        print(f"  News feed fetch failed for {name}: {exc}")
+        log.error(f"News feed fetch failed for {name}: {exc}")
         return 0, 1, False, 0
 
     now = datetime.now(tz=timezone.utc)
@@ -402,7 +408,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int, bool, int]:
         verdict = check_entity(company, title, entry.get("summary", ""))
         if not verdict.ok:
             rejected += 1
-            print(f"    [skip: {verdict.reason}] {title[:70]}")
+            log.warning(f"[skip: {verdict.reason}] {title[:70]}")
             continue
 
         # Try rule-based classification first (saves tokens)
@@ -424,7 +430,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int, bool, int]:
         # doesn't know about. Rule-matched headlines skip it and default to True.
         if classification.get("about_company", True) is False:
             rejected += 1
-            print(f"    [skip: classifier says not this company] {title[:70]}")
+            log.warning(f"[skip: classifier says not this company] {title[:70]}")
             continue
 
         signal_type = classification.get("signal_type", "other")
@@ -464,7 +470,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int, bool, int]:
             if inserted:
                 signals_added += 1
         except Exception as exc:
-            print(f"    [insert error] {title}: {exc}")
+            log.error(f"[insert error] {title}: {exc}")
             errors += 1
 
     return signals_added, errors, hit_rate_limit, rejected
@@ -475,6 +481,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int, bool, int]:
 # ---------------------------------------------------------------------------
 
 def run() -> None:
+    configure_logging()
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
         raise EnvironmentError(
@@ -493,11 +500,11 @@ def run() -> None:
     started_at = datetime.now(tz=timezone.utc)
     companies_processed = 0
 
-    print(f"News collector starting — {total} companies to process.\n")
+    log.info(f"News collector starting — {total} companies to process.\n")
 
     for i, company in enumerate(all_companies, start=1):
         name = company["name"]
-        print(f"Processing {name} ({i}/{total})...")
+        log.info(f"Processing {name} ({i}/{total})...")
 
         try:
             signals, errors, hit_rate_limit, rejected = _process_company(company, groq)
@@ -505,7 +512,7 @@ def run() -> None:
             total_errors += errors
             total_rejected += rejected
             companies_processed += 1
-            print(
+            log.error(
                 f"  -> {signals} signal(s) added, {rejected} rejected "
                 f"(wrong entity), {errors} error(s)."
             )
@@ -513,12 +520,12 @@ def run() -> None:
             if hit_rate_limit:
                 # Only raised for a real quota wall now. Per-minute throttling
                 # is absorbed by the pacer and no longer stops the run.
-                print(f"  [QUOTA] Groq quota exhausted at {name}. Stopping collection.")
-                print(f"  {companies_processed}/{total} companies done. Re-run later to continue.")
+                log.warning("Groq quota exhausted at %s, stopping collection", name)
+                log.info(f"{companies_processed}/{total} companies done. Re-run later to continue.")
                 break
 
         except Exception as exc:
-            print(f"  ERROR processing {name}: {exc}")
+            log.error(f"ERROR processing {name}: {exc}")
             total_errors += 1
             companies_processed += 1
 
@@ -533,7 +540,7 @@ def run() -> None:
         started_at=started_at,
     )
 
-    print(
+    log.error(
         f"\nDone. {total_signals} signals added, {total_rejected} rejected as "
         f"wrong-entity, {total_errors} errors. "
         f"({companies_processed}/{total} companies processed.)"

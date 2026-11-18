@@ -1,6 +1,7 @@
 """Fetches and indexes arXiv papers authored by or citing tracked AI companies."""
 
 import json
+import logging
 import os
 import sys
 import time
@@ -16,6 +17,13 @@ import db
 from entity_filter import check_entity
 
 load_dotenv()
+
+try:  # collector/ on sys.path
+    from settings import configure_logging
+except ImportError:  # imported as collector.<module>
+    from collector.settings import configure_logging
+
+log = logging.getLogger(__name__)
 
 SEED_FILE = Path(__file__).parent / "seed_companies.json"
 RATE_LIMIT_SLEEP = 3  # seconds between companies; ArXiv is strict
@@ -174,7 +182,7 @@ def _process_company(company: dict) -> tuple[int, int, int]:
         xml_response = search_arxiv(name, max_results=20)
         papers = parse_arxiv_response(xml_response)
     except Exception as exc:
-        print(f"  ArXiv search failed for {name}: {exc}")
+        log.error(f"ArXiv search failed for {name}: {exc}")
         return 0, 1, 0
 
     for paper in papers:
@@ -183,7 +191,7 @@ def _process_company(company: dict) -> tuple[int, int, int]:
 
         if not _is_ai_relevant(paper):
             rejected += 1
-            print(
+            log.warning(
                 f"    [skip: category {paper.get('primary_category')}] "
                 f"{paper['title'][:70]}"
             )
@@ -196,7 +204,7 @@ def _process_company(company: dict) -> tuple[int, int, int]:
         )
         if not verdict.ok:
             rejected += 1
-            print(f"    [skip: {verdict.reason}] {paper['title'][:70]}")
+            log.warning(f"[skip: {verdict.reason}] {paper['title'][:70]}")
             continue
 
         headline = paper["title"][:200]
@@ -224,7 +232,7 @@ def _process_company(company: dict) -> tuple[int, int, int]:
             if inserted:
                 signals_added += 1
         except Exception as exc:
-            print(f"    [insert error] {headline}: {exc}")
+            log.error(f"[insert error] {headline}: {exc}")
             errors += 1
 
     return signals_added, errors, rejected
@@ -234,6 +242,7 @@ def _process_company(company: dict) -> tuple[int, int, int]:
 # ---------------------------------------------------------------------------
 
 def run() -> None:
+    configure_logging()
     with open(SEED_FILE) as f:
         all_companies = json.load(f)
 
@@ -245,23 +254,23 @@ def run() -> None:
     total_rejected = 0
     started_at = datetime.now(tz=timezone.utc)
 
-    print(f"ArXiv collector starting — {total} companies to process.\n")
+    log.info(f"ArXiv collector starting — {total} companies to process.\n")
 
     for i, company in enumerate(companies, start=1):
         name = company["name"]
-        print(f"Processing {name} ({i}/{total})...")
+        log.info(f"Processing {name} ({i}/{total})...")
 
         try:
             signals, errors, rejected = _process_company(company)
             total_signals += signals
             total_errors += errors
             total_rejected += rejected
-            print(
+            log.error(
                 f"  -> {signals} signal(s) added, {rejected} rejected "
                 f"(off-topic/wrong entity), {errors} error(s)."
             )
         except Exception as exc:
-            print(f"  ERROR processing {name}: {exc}")
+            log.error(f"ERROR processing {name}: {exc}")
             total_errors += 1
 
         if i < total:
@@ -275,7 +284,7 @@ def run() -> None:
         started_at=started_at,
     )
 
-    print(
+    log.error(
         f"\nDone. {total_signals} signals added, {total_rejected} rejected as "
         f"off-topic or wrong-entity, {total_errors} errors."
     )

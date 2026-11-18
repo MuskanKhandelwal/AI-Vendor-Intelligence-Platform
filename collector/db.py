@@ -1,5 +1,6 @@
 """Database connection helpers and upsert utilities for the collector layer."""
 
+import logging
 import os
 import sys
 from datetime import datetime, timezone
@@ -10,11 +11,18 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+try:  # collector/ on sys.path (running a collector script directly)
+    from settings import settings
+except ImportError:  # imported as collector.<module> from the project root
+    from collector.settings import settings
+
+log = logging.getLogger(__name__)
+
 _DATABASE_URL = os.getenv("DATABASE_URL")
 
 # Fail loudly rather than hang. Overridable for a slow link or a heavy query.
-CONNECT_TIMEOUT_S = int(os.getenv("PG_CONNECT_TIMEOUT_S", "10"))
-STATEMENT_TIMEOUT_MS = int(os.getenv("PG_STATEMENT_TIMEOUT_MS", "30000"))
+CONNECT_TIMEOUT_S = settings.PG_CONNECT_TIMEOUT_S
+STATEMENT_TIMEOUT_MS = settings.PG_STATEMENT_TIMEOUT_MS
 
 _CREATE_TABLES_SQL = """
 CREATE TABLE IF NOT EXISTS ai_company_signals (
@@ -152,7 +160,7 @@ VALUES
 def get_connection() -> psycopg2.extensions.connection:
     """Return a new psycopg2 connection using DATABASE_URL from the environment."""
     if not _DATABASE_URL:
-        print(
+        log.error(
             "ERROR: DATABASE_URL is not set.\n"
             "  1. Copy .env.example to .env in the project root.\n"
             "  2. Set DATABASE_URL, e.g.:\n"
@@ -171,7 +179,7 @@ def get_connection() -> psycopg2.extensions.connection:
         )
         return conn
     except psycopg2.OperationalError as exc:
-        print(
+        log.error(
             f"ERROR: Could not connect to Postgres.\n"
             f"  DATABASE_URL: {_DATABASE_URL}\n"
             f"  Underlying error: {exc}\n\n"

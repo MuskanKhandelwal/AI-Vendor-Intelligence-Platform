@@ -1,5 +1,6 @@
 """Shared LLM initialization for agents."""
 
+import logging
 import os
 from botocore.config import Config
 from langchain_aws import ChatBedrockConverse
@@ -8,9 +9,13 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-BEDROCK_CONNECT_TIMEOUT_S = float(os.getenv("BEDROCK_CONNECT_TIMEOUT_S", "10"))
-BEDROCK_READ_TIMEOUT_S = float(os.getenv("BEDROCK_READ_TIMEOUT_S", "30"))
-BEDROCK_MAX_ATTEMPTS = int(os.getenv("BEDROCK_MAX_ATTEMPTS", "3"))
+from collector.settings import settings
+
+log = logging.getLogger(__name__)
+
+BEDROCK_CONNECT_TIMEOUT_S = settings.BEDROCK_CONNECT_TIMEOUT_S
+BEDROCK_READ_TIMEOUT_S = settings.BEDROCK_READ_TIMEOUT_S
+BEDROCK_MAX_ATTEMPTS = settings.BEDROCK_MAX_ATTEMPTS
 
 # Langfuse callback (singleton, initialized once)
 _langfuse_callback = None
@@ -39,7 +44,7 @@ def get_langfuse_callback():
         _langfuse_callback = CallbackHandler()
         return _langfuse_callback
     except Exception as exc:
-        print(f"WARNING: Could not initialize Langfuse callback: {exc}")
+        log.warning("Langfuse callback unavailable, agent tracing disabled: %s", exc)
         return None
 
 
@@ -100,4 +105,4 @@ def flush_traces():
 
         get_client().flush()
     except Exception as exc:
-        print(f"WARNING: Could not flush Langfuse traces: {exc}")
+        log.warning("Could not flush Langfuse traces: %s", exc)

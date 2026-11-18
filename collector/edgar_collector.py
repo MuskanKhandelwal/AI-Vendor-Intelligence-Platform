@@ -1,6 +1,7 @@
 """Fetches and parses SEC EDGAR filings (10-K, 8-K) for tracked public companies."""
 
 import json
+import logging
 import os
 import re
 import time
@@ -12,10 +13,15 @@ from dotenv import load_dotenv
 from groq import Groq
 
 import db
-from models import GROQ_MODEL, GROQ_REASONING_EFFORT
+try:  # collector/ on sys.path (running a collector script directly)
+    from settings import configure_logging, settings
+except ImportError:  # imported as collector.<module> from the project root
+    from collector.settings import configure_logging, settings
 import langfuse_helper
 
 load_dotenv()
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -160,13 +166,13 @@ def _generate_summary(groq: Groq, headline: str, company_name: str, signal_type:
     """
     prompt = SUMMARY_PROMPT.format(headline=headline, context=context)
     response = groq.chat.completions.create(
-        model=GROQ_MODEL,
+        model=settings.GROQ_MODEL,
         messages=[{"role": "user", "content": prompt}],
         # 120 was enough for Llama, but gpt-oss spends tokens on reasoning
         # first and returned an empty summary. ~114 are used at "low" effort.
         max_tokens=400,
         temperature=0.3,
-        reasoning_effort=GROQ_REASONING_EFFORT,
+        reasoning_effort=settings.GROQ_REASONING_EFFORT,
     )
     summary = response.choices[0].message.content.strip()
 
@@ -177,7 +183,7 @@ def _generate_summary(groq: Groq, headline: str, company_name: str, signal_type:
         company_name=company_name,
         prompt=prompt,
         response_text=summary,
-        model_name=GROQ_MODEL,
+        model_name=settings.GROQ_MODEL,
         response=response,
         headline=headline,
         signal_type=signal_type,
@@ -238,7 +244,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int]:
             if inserted:
                 signals_added += 1
     except Exception as exc:
-        print(f"    [10-K error] {name}: {exc}")
+        log.error(f"[10-K error] {name}: {exc}")
         errors += 1
 
     # --- 8-K (most recent 3) ---
@@ -284,11 +290,11 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int]:
                     signals_added += 1
 
             except Exception as exc:
-                print(f"    [8-K filing error] {name}: {exc}")
+                log.error(f"[8-K filing error] {name}: {exc}")
                 errors += 1
 
     except Exception as exc:
-        print(f"    [8-K error] {name}: {exc}")
+        log.error(f"[8-K error] {name}: {exc}")
         errors += 1
 
     return signals_added, errors
@@ -299,6 +305,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int]:
 # ---------------------------------------------------------------------------
 
 def run() -> None:
+    configure_logging()
     _set_edgar_identity()
     groq = _groq_client()
 
@@ -311,20 +318,20 @@ def run() -> None:
     total_errors = 0
     started_at = datetime.now(tz=timezone.utc)
 
-    print(f"EDGAR collector starting — {total} public companies to process.\n")
+    log.info(f"EDGAR collector starting — {total} public companies to process.\n")
 
     for i, company in enumerate(public_companies, start=1):
         name = company["name"]
         ticker = company["ticker"]
-        print(f"Processing {name} ({i}/{total})...")
+        log.info(f"Processing {name} ({i}/{total})...")
 
         try:
             signals, errors = _process_company(company, groq)
             total_signals += signals
             total_errors += errors
-            print(f"  -> {signals} signal(s) added, {errors} error(s).")
+            log.info("%s: %s signal(s) added, %s error(s)", name, signals, errors)
         except Exception as exc:
-            print(f"  ERROR processing {name} ({ticker}): {exc}")
+            log.error(f"ERROR processing {name} ({ticker}): {exc}")
             total_errors += 1
 
         if i < total:
@@ -338,7 +345,7 @@ def run() -> None:
         started_at=started_at,
     )
 
-    print(
+    log.error(
         f"\nDone. {total_signals} signals added, {total_errors} errors."
     )
 

@@ -1,6 +1,9 @@
 """FastAPI application wrapping the LangGraph intelligence brief generation."""
 
 import sys
+import logging
+
+log = logging.getLogger(__name__)
 import os
 import json
 from pathlib import Path
@@ -133,7 +136,7 @@ def get_cached_brief(company: str) -> dict | None:
                     "confidence": row[2],
                 }
     except Exception as e:
-        print(f"WARNING: Cache lookup failed for {company}: {e}")
+        log.warning("Cache lookup failed for %s, regenerating: %s", company, e)
         return None
 
 
@@ -167,7 +170,7 @@ def save_brief_cache(
                     ),
                 )
     except Exception as e:
-        print(f"WARNING: Cache save failed for {company}: {e}")
+        log.warning("Cache save failed for %s: %s", company, e)
 
 
 # ---------------------------------------------------------------------------
@@ -228,7 +231,7 @@ async def generate_brief_endpoint(request: BriefRequest):
     if not company:
         raise HTTPException(status_code=400, detail="Company name required")
 
-    print(f"[API] Generating brief for: {company}")
+    log.info(f"[API] Generating brief for: {company}")
 
     # Evidence is fetched fresh from the current signals on every request (one
     # cheap query) so briefs always show up-to-date, verifiable sources.
@@ -236,13 +239,13 @@ async def generate_brief_endpoint(request: BriefRequest):
         try:
             return get_evidence(company)
         except Exception as e:
-            print(f"WARNING: Evidence lookup failed for {company}: {e}")
+            log.warning("Evidence lookup failed for %s: %s", company, e)
             return None
 
     # Check cache first
     cached = get_cached_brief(company)
     if cached:
-        print(f"[API] Cache hit for: {company}")
+        log.info(f"[API] Cache hit for: {company}")
         review_status = cached["review_status"]
         return {
             "company": company,
@@ -266,7 +269,7 @@ async def generate_brief_endpoint(request: BriefRequest):
 
         # Check if company was in seed (informational only)
         if company not in COMPANY_NAMES:
-            print(
+            log.warning(
                 f"[API] WARNING: {company} not in seed companies, but brief generated with available data"
             )
 
@@ -281,7 +284,7 @@ async def generate_brief_endpoint(request: BriefRequest):
         }
 
     except Exception as exc:
-        print(f"[API] ERROR generating brief for {company}: {exc}")
+        log.error(f"[API] ERROR generating brief for {company}: {exc}")
         raise HTTPException(
             status_code=500,
             detail=f"Failed to generate brief: {str(exc)}",

@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Queue — Vendor Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Palette matches index.html so the two pages read as one product. */
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #273449;
+    --border: #334155;
+    --text: #e2e8f0;
+    --text-strong: #f1f5f9;
+    --muted: #94a3b8;
+    --dim: #64748b;
+    --accent: #60a5fa;
+    --red: #f87171;
+    --amber: #eab308;
+    --green: #4ade80;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 18px 72px; }
+
+  /* ---- header ---- */
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 6px; }
+  h1 { font-size: 1.5rem; font-weight: 700; color: var(--text-strong); margin: 0; }
+  .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 22px; }
+  .spacer { flex: 1 1 auto; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 0.75rem; font-weight: 600; letter-spacing: .02em;
+    padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted);
+    white-space: nowrap;
+  }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .chip.live { color: var(--green); border-color: #1e4635; }
+  .chip.offline { color: var(--amber); border-color: #4a3c12; }
+  .chip.count { color: var(--accent); border-color: #1e3a5f; font-variant-numeric: tabular-nums; }
+  .chip.count.zero { color: var(--dim); border-color: var(--border); }
+
+  button {
+    font: inherit; font-weight: 600; cursor: pointer;
+    border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text);
+    padding: 7px 14px; transition: border-color .15s, background .15s;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  button.primary { background: #1d4ed8; border-color: #2563eb; color: #fff; }
+  button.primary:hover:not(:disabled) { background: #2563eb; }
+  button.ghost { background: transparent; }
+  button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---- offline notice ---- */
+  .notice {
+    display: none;
+    border: 1px solid #4a3c12; border-left-width: 3px;
+    background: #2a2310; color: #fde68a;
+    border-radius: 0 8px 8px 0; padding: 12px 16px; margin-bottom: 20px;
+    font-size: 0.88rem;
+  }
+  .notice.show { display: block; }
+  .notice b { color: #fef3c7; }
+
+  /* ---- review card ---- */
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px 20px; margin-bottom: 16px;
+  }
+  .card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+  .card-head h2 { margin: 0; font-size: 1.12rem; color: var(--text-strong); font-weight: 600; }
+  .meta { color: var(--dim); font-size: 0.82rem; }
+
+  .dims { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 14px; }
+  .dim {
+    font-size: 0.72rem; font-weight: 600; letter-spacing: .02em;
+    padding: 3px 9px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+  }
+  .dim.high { color: var(--green); border-color: #1e4635; }
+  .dim.low { color: var(--amber); border-color: #4a3c12; }
+  .dim.none, .dim.unknown { color: var(--red); border-color: #4c1f1f; }
+  .dim small { opacity: .7; font-weight: 500; }
+
+  .anomalies {
+    border-left: 3px solid var(--red); background: #2a1515;
+    border-radius: 0 6px 6px 0; padding: 9px 13px; margin-bottom: 14px;
+    font-size: 0.85rem; color: #fca5a5;
+  }
+  .anomalies ul { margin: 4px 0 0; padding-left: 18px; }
+
+  .brief {
+    background: #0b1220; border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 16px; max-height: 260px; overflow-y: auto;
+    white-space: pre-wrap; font-size: 0.86rem; color: #cbd5e1;
+  }
+  .field { margin-top: 14px; }
+  .field label {
+    display: block; font-size: 0.76rem; font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--dim); margin-bottom: 6px;
+  }
+  textarea {
+    width: 100%; font: inherit; font-size: 0.86rem; line-height: 1.5;
+    background: #0b1220; color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    resize: vertical;
+  }
+  textarea.edit { font-family: ui-monospace, "SF Mono", Menlo, monospace; min-height: 220px; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-top: 16px; }
+  .status { font-size: 0.82rem; color: var(--dim); }
+  .status.ok { color: var(--green); }
+  .status.err { color: var(--red); }
+
+  .empty {
+    text-align: center; padding: 56px 20px; color: var(--dim);
+    border: 1px dashed var(--border); border-radius: 10px;
+  }
+  .empty strong { display: block; color: var(--text); font-size: 1.05rem; margin-bottom: 6px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Review queue</h1>
+    <span id="conn" class="chip"><span class="dot"></span><span id="connText">checking…</span></span>
+    <span id="count" class="chip count zero">0 pending</span>
+    <span class="spacer"></span>
+    <button class="ghost" onclick="load()">Refresh</button>
+    <button class="ghost" onclick="location.href='index.html'">Search briefs</button>
+  </header>
+  <p class="sub">
+    Briefs flagged because a dimension had no evidence, or a data-quality anomaly was detected.
+    Approving records who signed off and what they changed.
+  </p>
+
+  <div id="notice" class="notice">
+    <b>API unreachable.</b> Showing sample data so the layout is reviewable.
+    Approving is disabled until <code>http://localhost:8000</code> responds.
+  </div>
+
+  <div id="list"></div>
+</div>
+
+<script>
+const API_BASE = 'http://localhost:8000';
+let OFFLINE = false;
+
+// Shown when the API is down, so the page is still reviewable. Mirrors the
+// real /review-queue shape: a thin-evidence case and an anomaly case.
+const SAMPLE = {
+  count: 2,
+  items: [
+    {
+      id: 101, company: 'Scale AI', cache_date: '2026-10-25', review_status: 'needs_review',
+      confidence: {
+        overall: 'low', needs_review: true, anomalies: [],
+        dimensions: {
+          financial:   { level: 'none',    evidence_count: 0 },
+          technology:  { level: 'low',     evidence_count: 1 },
+          news:        { level: 'low',     evidence_count: 3 },
+          personnel:   { level: 'none',    evidence_count: 0 },
+          competitive: { level: 'unknown', evidence_count: null }
+        }
+      },
+      brief: `VENDOR INTELLIGENCE BRIEF: Scale AI
+
+FINANCIAL HEALTH: UNKNOWN — no data collected
+
+TECHNOLOGY MOMENTUM: UNKNOWN — no data collected
+
+NEWS & SENTIMENT: Neutral
+Three signals in the last 90 days, none indicating distress.
+
+PERSONNEL STABILITY: UNKNOWN — no data collected
+
+COMPETITIVE POSITION: UNKNOWN — no data collected
+
+EXECUTIVE SUMMARY:
+Recommendation: Insufficient data
+Verdict: Four of five dimensions have no evidence after 72 wrong-entity
+signals were purged on 2026-09-04. Not enough to support a decision.
+Next step: Re-run collection before evaluating this vendor.`
+    },
+    {
+      id: 102, company: 'Adept', cache_date: '2026-10-25', review_status: 'needs_review',
+      confidence: {
+        overall: 'low', needs_review: true,
+        anomalies: ['possible misclassification of reputational news as financial distress'],
+        dimensions: {
+          financial:   { level: 'low',     evidence_count: 2 },
+          technology:  { level: 'high',    evidence_count: 14 },
+          news:        { level: 'none',    evidence_count: 0 },
+          personnel:   { level: 'none',    evidence_count: 0 },
+          competitive: { level: 'unknown', evidence_count: null }
+        }
+      },
+      brief: `VENDOR INTELLIGENCE BRIEF: Adept
+
+FINANCIAL HEALTH: 40/100
+Two funding signals on record, most recent over a year old.
+
+TECHNOLOGY MOMENTUM: 78/100
+14 signals including 9 ArXiv papers in the last 90 days.
+
+NEWS & SENTIMENT: UNKNOWN — no data collected
+
+PERSONNEL STABILITY: UNKNOWN — no data collected
+
+COMPETITIVE POSITION: UNKNOWN — no data collected`
+    }
+  ]
+};
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+
+function setConn(live) {
+  OFFLINE = !live;
+  const chip = document.getElementById('conn');
+  chip.className = 'chip ' + (live ? 'live' : 'offline');
+  document.getElementById('connText').textContent = live ? 'API connected' : 'API offline';
+  document.getElementById('notice').classList.toggle('show', !live);
+}
+
+function setCount(n) {
+  const el = document.getElementById('count');
+  el.textContent = `${n} pending`;
+  el.classList.toggle('zero', n === 0);
+}
+
+async function load() {
+  const list = document.getElementById('list');
+  list.innerHTML = '<div class="empty">Loading…</div>';
+  let data;
+  try {
+    const res = await fetch(`${API_BASE}/review-queue`);
+    if (!res.ok) throw new Error(res.status);
+    data = await res.json();
+    setConn(true);
+  } catch (e) {
+    data = SAMPLE;
+    setConn(false);
+  }
+  setCount(data.count ?? 0);
+  list.innerHTML = '';
+  if (!data.count) {
+    list.innerHTML = '<div class="empty"><strong>Nothing pending review</strong>'
+      + 'Briefs appear here when a dimension has no evidence or an anomaly is detected.</div>';
+    return;
+  }
+  data.items.forEach(item => list.appendChild(card(item)));
+}
+
+function card(item) {
+  const c = item.confidence || {};
+  const dims = c.dimensions || {};
+  const el = document.createElement('div');
+  el.className = 'card';
+
+  const dimHtml = Object.entries(dims).map(([name, d]) => {
+    const lvl = d.level || 'unknown';
+    const n = d.evidence_count;
+    const detail = lvl === 'unknown' ? 'source unavailable' : `${n ?? 0} signals`;
+    return `<span class="dim ${lvl}">${esc(name)} <small>${detail}</small></span>`;
+  }).join('');
+
+  const anomalies = (c.anomalies || []).length
+    ? `<div class="anomalies">Data-quality anomalies<ul>${
+        c.anomalies.map(a => `<li>${esc(a)}</li>`).join('')}</ul></div>`
+    : '';
+
+  el.innerHTML = `
+    <div class="card-head">
+      <h2>${esc(item.company)}</h2>
+      <span class="meta">${esc(item.cache_date)} · overall confidence: ${esc(c.overall || 'unknown')}</span>
+    </div>
+    <div class="dims">${dimHtml}</div>
+    ${anomalies}
+    <div class="brief js-brief">${esc(item.brief)}</div>
+    <textarea class="edit js-edit" hidden aria-label="Corrected brief"></textarea>
+    <div class="field">
+      <label for="notes-${item.id}">Reviewer notes</label>
+      <textarea id="notes-${item.id}" class="js-notes" rows="2"
+        placeholder="What you checked, or why this is being approved as-is."></textarea>
+    </div>
+    <div class="actions">
+      <button class="primary js-approve">Approve</button>
+      <button class="ghost js-toggle">Edit brief</button>
+      <span class="status js-status"></span>
+    </div>`;
+
+  const briefEl = el.querySelector('.js-brief');
+  const editEl = el.querySelector('.js-edit');
+  const statusEl = el.querySelector('.js-status');
+  const approveBtn = el.querySelector('.js-approve');
+  const toggleBtn = el.querySelector('.js-toggle');
+
+  toggleBtn.addEventListener('click', () => {
+    const editing = editEl.hidden;
+    if (editing) editEl.value = item.brief;
+    editEl.hidden = !editing;
+    briefEl.hidden = editing;
+    toggleBtn.textContent = editing ? 'Cancel edit' : 'Edit brief';
+    statusEl.textContent = editing ? 'Edits are saved with Approve.' : '';
+    statusEl.className = 'status';
+    if (editing) editEl.focus();
+  });
+
+  approveBtn.addEventListener('click', async () => {
+    if (OFFLINE) {
+      statusEl.textContent = 'Offline — connect the API to approve.';
+      statusEl.className = 'status err';
+      return;
+    }
+    const notes = el.querySelector('.js-notes').value.trim();
+    // The API accepts a corrected brief; only send one if it actually changed.
+    const edited = !editEl.hidden && editEl.value.trim() && editEl.value !== item.brief
+      ? editEl.value : null;
+    approveBtn.disabled = true;
+    toggleBtn.disabled = true;
+    statusEl.className = 'status';
+    statusEl.textContent = 'Saving…';
+    try {
+      const res = await fetch(`${API_BASE}/review/${item.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notes: notes || null, brief: edited }),
+      });
+      if (!res.ok) throw new Error(`API error: ${res.status}`);
+      statusEl.textContent = 'Approved';
+      statusEl.className = 'status ok';
+      setTimeout(load, 600);
+    } catch (e) {
+      approveBtn.disabled = false;
+      toggleBtn.disabled = false;
+      approveBtn.textContent = 'Retry approve';
+      statusEl.textContent = String(e.message || e);
+      statusEl.className = 'status err';
+    }
+  });
+
+  return el;
+}
+
+document.addEventListener('DOMContentLoaded', load);
+</script>
+</body>
+</html>

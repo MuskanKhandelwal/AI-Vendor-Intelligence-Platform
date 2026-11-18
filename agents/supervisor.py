@@ -1,6 +1,7 @@
 """Supervisor agent using LangGraph StateGraph for orchestration."""
 
 import sys
+import logging
 import os
 import re
 import time
@@ -26,6 +27,8 @@ from agents.specialists import (
 from collector.db import log_brief_cost
 
 load_dotenv()
+
+log = logging.getLogger(__name__)
 
 # Amazon Nova Micro pricing (us regions), per AWS Bedrock pricing page.
 NOVA_MICRO_INPUT_PRICE_PER_1M = 0.035
@@ -107,7 +110,7 @@ Return only the agent name, nothing else."""
     if next_agent not in remaining:
         next_agent = remaining[0]
 
-    print(f"  Supervisor → routing to: {next_agent}")
+    log.info(f"Supervisor → routing to: {next_agent}")
 
     usage = getattr(response, "usage_metadata", None) or {}
     input_tokens = state.get("input_tokens", 0) + usage.get("input_tokens", 0)
@@ -136,7 +139,7 @@ def _accumulate(state: BriefState, in_tok: int, out_tok: int) -> tuple[int, int]
 
 def financial_node(state: BriefState) -> BriefState:
     """Run financial specialist agent."""
-    print("  Running Financial agent...")
+    log.info("Running Financial agent...")
     output, in_tok, out_tok = run_financial_agent(state["company_name"])
     input_tokens, output_tokens = _accumulate(state, in_tok, out_tok)
     return {
@@ -149,7 +152,7 @@ def financial_node(state: BriefState) -> BriefState:
 
 def technology_node(state: BriefState) -> BriefState:
     """Run technology specialist agent."""
-    print("  Running Technology agent...")
+    log.info("Running Technology agent...")
     output, in_tok, out_tok = run_technology_agent(state["company_name"])
     input_tokens, output_tokens = _accumulate(state, in_tok, out_tok)
     return {
@@ -162,7 +165,7 @@ def technology_node(state: BriefState) -> BriefState:
 
 def news_node(state: BriefState) -> BriefState:
     """Run news specialist agent."""
-    print("  Running News agent...")
+    log.info("Running News agent...")
     output, in_tok, out_tok = run_news_agent(state["company_name"])
     input_tokens, output_tokens = _accumulate(state, in_tok, out_tok)
     return {
@@ -175,7 +178,7 @@ def news_node(state: BriefState) -> BriefState:
 
 def personnel_node(state: BriefState) -> BriefState:
     """Run personnel specialist agent."""
-    print("  Running Personnel agent...")
+    log.info("Running Personnel agent...")
     output, in_tok, out_tok = run_personnel_agent(state["company_name"])
     input_tokens, output_tokens = _accumulate(state, in_tok, out_tok)
     return {
@@ -188,7 +191,7 @@ def personnel_node(state: BriefState) -> BriefState:
 
 def competitive_node(state: BriefState) -> BriefState:
     """Run competitive specialist agent."""
-    print("  Running Competitive agent...")
+    log.info("Running Competitive agent...")
     output, in_tok, out_tok = run_competitive_agent(state["company_name"])
     input_tokens, output_tokens = _accumulate(state, in_tok, out_tok)
     return {
@@ -206,7 +209,7 @@ def competitive_node(state: BriefState) -> BriefState:
 
 def synthesis_node(state: BriefState) -> BriefState:
     """Synthesize all agent outputs into final brief."""
-    print("  Synthesizing final brief...")
+    log.info("Synthesizing final brief...")
     llm = get_llm(temperature=0.3)
 
     # Computed before synthesis so the model is told which dimensions have no
@@ -475,9 +478,9 @@ def generate_brief(company_name: str) -> dict:
       - `needs_review`: bool — True when a human should review before it ships
       - `review_status`: "needs_review" or "auto_ok"
     """
-    print(f"\n{'='*70}")
-    print(f"Generating intelligence brief: {company_name}")
-    print(f"{'='*70}\n")
+    log.info(f"{'='*70}")
+    log.info(f"Generating intelligence brief: {company_name}")
+    log.info(f"{'='*70}\n")
 
     graph = build_graph()
     wall_start = time.monotonic()
@@ -507,16 +510,16 @@ def generate_brief(company_name: str) -> dict:
     time_str = f"{minutes}m {seconds}s" if minutes else f"{seconds}s"
 
     # Print final brief
-    print(f"\n{'='*70}")
-    print(final_state["brief"])
-    print(f"{'='*70}")
+    log.info(f"{'='*70}")
+    log.info(final_state["brief"])
+    log.info(f"{'='*70}")
     if final_state.get("needs_review"):
         conf = final_state.get("confidence", {})
-        print(f"⚠ REVIEW STATUS: needs_review (overall confidence: "
+        log.info(f"⚠ REVIEW STATUS: needs_review (overall confidence: "
               f"{conf.get('overall', 'unknown')})")
     else:
-        print("REVIEW STATUS: auto_ok")
-    print(f"\nTotal time: {time_str}\n")
+        log.info("REVIEW STATUS: auto_ok")
+    log.info(f"Total time: {time_str}\n")
 
     # Flush all pending traces to Langfuse
     flush_traces()
@@ -530,7 +533,7 @@ def generate_brief(company_name: str) -> dict:
         + output_tokens / 1_000_000 * NOVA_MICRO_OUTPUT_PRICE_PER_1M
     ) * 100
 
-    print(
+    log.info(
         f"Tokens used: {input_tokens} in / {output_tokens} out "
         f"(${cost_cents / 100:.6f})"
     )
@@ -544,7 +547,7 @@ def generate_brief(company_name: str) -> dict:
             model="us.amazon.nova-micro-v1:0",
         )
     except Exception as e:
-        print(f"WARNING: Could not log brief cost: {e}")
+        log.warning("Could not log brief cost: %s", e)
 
     needs_review = final_state.get("needs_review", False)
     return {

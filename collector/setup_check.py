@@ -4,7 +4,10 @@ import os
 import re
 from dotenv import load_dotenv
 
-from models import GROQ_MODEL
+try:  # collector/ on sys.path (running a collector script directly)
+    from settings import settings
+except ImportError:  # imported as collector.<module> from the project root
+    from collector.settings import settings
 load_dotenv()
 
 results: dict[str, bool] = {}
@@ -82,7 +85,7 @@ def check_groq() -> None:
         from groq import Groq
         client = Groq(api_key=api_key)
         response = client.chat.completions.create(
-            model=GROQ_MODEL,
+            model=settings.GROQ_MODEL,
             messages=[{"role": "user", "content": "Say hello in one word"}],
             max_tokens=10,
             temperature=0,

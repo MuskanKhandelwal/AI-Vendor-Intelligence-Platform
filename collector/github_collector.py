@@ -7,11 +7,19 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from github import Auth, Github, UnknownObjectException
+import logging
 import os
 
 import db
 
 load_dotenv()
+
+try:  # collector/ on sys.path
+    from settings import configure_logging
+except ImportError:  # imported as collector.<module>
+    from collector.settings import configure_logging
+
+log = logging.getLogger(__name__)
 
 SEED_FILE = Path(__file__).parent / "seed_companies.json"
 RATE_LIMIT_SLEEP = 0.5  # seconds between companies
@@ -46,7 +54,7 @@ def _wait_for_rate_limit(g: Github) -> None:
         reset_time = rate.resources.core.reset.replace(tzinfo=timezone.utc)
         now = datetime.now(tz=timezone.utc)
         wait_seconds = max(0, (reset_time - now).total_seconds()) + 5
-        print(
+        log.warning(
             f"  [rate limit] Only {rate.resources.core.remaining} requests remaining. "
             f"Sleeping {wait_seconds:.0f}s until reset..."
         )
@@ -73,7 +81,7 @@ def _process_company(company: dict, g: Github) -> tuple[int, int]:
     try:
         org = g.get_organization(github_org)
     except UnknownObjectException:
-        print(f"  GitHub org not found for {name} (org: {github_org})")
+        log.info(f"GitHub org not found for {name} (org: {github_org})")
         return 0, 0
 
     all_repos = list(org.get_repos(type="public", sort="stargazers"))
@@ -94,7 +102,7 @@ def _process_company(company: dict, g: Github) -> tuple[int, int]:
         try:
             releases = list(repo.get_releases())
         except Exception as exc:
-            print(f"    [releases error] {github_org}/{repo.name}: {exc}")
+            log.error(f"[releases error] {github_org}/{repo.name}: {exc}")
             errors += 1
             continue
 
@@ -136,7 +144,7 @@ def _process_company(company: dict, g: Github) -> tuple[int, int]:
                     if inserted:
                         signals_added += 1
                 except Exception as exc:
-                    print(f"    [insert error] {headline}: {exc}")
+                    log.error(f"[insert error] {headline}: {exc}")
                     errors += 1
 
     # --- Monthly activity summary (one per company per run) ---
@@ -175,7 +183,7 @@ def _process_company(company: dict, g: Github) -> tuple[int, int]:
         if inserted:
             signals_added += 1
     except Exception as exc:
-        print(f"    [insert error] activity summary for {name}: {exc}")
+        log.error(f"[insert error] activity summary for {name}: {exc}")
         errors += 1
 
     return signals_added, errors
@@ -186,6 +194,7 @@ def _process_company(company: dict, g: Github) -> tuple[int, int]:
 # ---------------------------------------------------------------------------
 
 def run() -> None:
+    configure_logging()
     token = os.getenv("GITHUB_TOKEN", "").strip()
     if not token:
         raise EnvironmentError(
@@ -204,11 +213,11 @@ def run() -> None:
     total_errors = 0
     started_at = datetime.now(tz=timezone.utc)
 
-    print(f"GitHub collector starting — {total} companies to process.\n")
+    log.info(f"GitHub collector starting — {total} companies to process.\n")
 
     for i, company in enumerate(companies, start=1):
         name = company["name"]
-        print(f"Processing {name} ({i}/{total})...")
+        log.info(f"Processing {name} ({i}/{total})...")
 
         _wait_for_rate_limit(g)
 
@@ -216,9 +225,9 @@ def run() -> None:
             signals, errors = _process_company(company, g)
             total_signals += signals
             total_errors += errors
-            print(f"  -> {signals} signal(s) added, {errors} error(s).")
+            log.info("%s: %s signal(s) added, %s error(s)", name, signals, errors)
         except Exception as exc:
-            print(f"  ERROR processing {name}: {exc}")
+            log.error(f"ERROR processing {name}: {exc}")
             total_errors += 1
 
         if i < total:
@@ -232,7 +241,7 @@ def run() -> None:
         started_at=started_at,
     )
 
-    print(f"\nDone. {total_signals} signals added, {total_errors} errors.")
+    log.info("Done. %s signals added, %s errors", total_signals, total_errors)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,14 @@
 """Thin wrapper around the Langfuse SDK for tracing LLM calls in the collector layer."""
 
+import logging
 import os
 from typing import Any
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+log = logging.getLogger(__name__)
 
 
 def get_client():
@@ -25,10 +28,10 @@ def get_client():
         return langfuse_get_client()
     except ImportError:
         # Fallback for older versions that don't have get_client
-        print("WARNING: Langfuse get_client() not available, using fallback initialization")
+        log.warning("Langfuse get_client() unavailable, using fallback init")
         return _fallback_client()
     except Exception as exc:
-        print(f"WARNING: Could not initialise Langfuse client: {exc}")
+        log.warning("Langfuse client unavailable, tracing disabled: %s", exc)
         return None
 
 
@@ -50,7 +53,7 @@ def _fallback_client():
             host=host,
         )
     except Exception as exc:
-        print(f"WARNING: Fallback Langfuse initialization failed: {exc}")
+        log.warning("Langfuse fallback init failed, tracing disabled: %s", exc)
         return None
 
 
@@ -94,7 +97,7 @@ def trace_llm_call(
         return observation.trace_id
 
     except Exception as exc:
-        print(f"WARNING: Langfuse trace failed ({trace_name}): {exc}")
+        log.warning("Langfuse trace %s failed: %s", trace_name, exc)
         return None
 
 
