@@ -19,9 +19,9 @@ from entity_filter import check_entity
 load_dotenv()
 
 try:  # collector/ on sys.path
-    from settings import configure_logging
+    from settings import configure_logging, settings
 except ImportError:  # imported as collector.<module>
-    from collector.settings import configure_logging
+    from collector.settings import configure_logging, settings
 
 log = logging.getLogger(__name__)
 
@@ -243,6 +243,7 @@ def _process_company(company: dict) -> tuple[int, int, int]:
 
 def run() -> None:
     configure_logging()
+    settings.require("postgres")
     with open(SEED_FILE) as f:
         all_companies = json.load(f)
 

@@ -1,15 +1,38 @@
-# AI Vendor Intelligence Platform — collector crontab
-# Install with:  crontab collector/crontab.txt
-# Logs land in:  /var/log/mycroft/   (create with: sudo mkdir -p /var/log/mycroft && sudo chown ec2-user /var/log/mycroft)
+# AI Vendor Intelligence Platform — collector schedule
+#
+# Install:   crontab collector/crontab.txt
+# Inspect:   crontab -l
+# Remove:    crontab -r
+# Logs:      mkdir -p ~/Library/Logs/vendor-intel
+#
+# Two reasons this schedule matters. The obvious one is fresh data. The less
+# obvious one is that the Supabase and Neo4j free tiers pause after a few days
+# with no connections, and both have gone to sleep repeatedly while nothing was
+# running. Scheduled collection keeps them awake as a side effect.
+#
+# Paths are absolute because cron runs with a minimal environment and does not
+# know the project. The venv interpreter is named directly for the same reason:
+# `python3` in cron is the system Python, which lacks every dependency.
 
-# EDGAR filings — every 6 hours (public companies only; respects SEC rate limits)
-0 */6 * * * cd /home/ec2-user/mycroft-vendor-lens && python3 collector/edgar_collector.py >> /var/log/mycroft/edgar.log 2>&1
+PROJ=/Users/muskankhandelwal/Documents/AI-Vendor-Intelligence-Platform
+PY=/Users/muskankhandelwal/Documents/AI-Vendor-Intelligence-Platform/venv/bin/python
+LOGS=/Users/muskankhandelwal/Library/Logs/vendor-intel
 
-# GitHub activity — every 4 hours (release velocity + star counts)
-0 */4 * * * cd /home/ec2-user/mycroft-vendor-lens && python3 collector/github_collector.py >> /var/log/mycroft/github.log 2>&1
+# News — nightly at 02:10.
+# NOT every 2 hours as originally planned. Groq's limit is 8,000 tokens per
+# MINUTE and the entity-check prompt costs ~1,800 per headline, so a full
+# 50-company pass runs at roughly four headlines a minute and takes hours.
+# A two-hourly schedule would overlap itself.
+10 2 * * * cd $PROJ && $PY collector/news_collector.py >> $LOGS/news.log 2>&1
 
-# ArXiv papers — daily at 8 AM UTC (low churn; one sweep per day is enough)
-0 8 * * * cd /home/ec2-user/mycroft-vendor-lens && python3 collector/arxiv_collector.py >> /var/log/mycroft/arxiv.log 2>&1
+# EDGAR — twice daily. Only 3 of 50 companies are public, so this is a short run.
+# Filings appear during US market hours; 07:00 and 19:00 local covers both sides.
+0 7,19 * * * cd $PROJ && $PY collector/edgar_collector.py >> $LOGS/edgar.log 2>&1
 
-# News signals — every 2 hours (highest signal freshness requirement)
-0 */2 * * * cd /home/ec2-user/mycroft-vendor-lens && python3 collector/news_collector.py >> /var/log/mycroft/news.log 2>&1
+# GitHub — every 6 hours. Release cadence does not change faster than that,
+# and the collector already backs off when the API rate limit runs low.
+30 */6 * * * cd $PROJ && $PY collector/github_collector.py >> $LOGS/github.log 2>&1
+
+# ArXiv — daily at 08:30. Papers are indexed in daily batches; more is wasted
+# requests, and the collector sleeps 3s between companies because ArXiv is strict.
+30 8 * * * cd $PROJ && $PY collector/arxiv_collector.py >> $LOGS/arxiv.log 2>&1

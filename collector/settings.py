@@ -75,6 +75,12 @@ class Settings:
     BEDROCK_READ_TIMEOUT_S = float(_env("BEDROCK_READ_TIMEOUT_S", "30"))
     BEDROCK_MAX_ATTEMPTS = int(_env("BEDROCK_MAX_ATTEMPTS", "3"))
 
+    # --- auth -----------------------------------------------------------
+    # Signing key for session tokens. No default on purpose: a hardcoded
+    # fallback would silently make every deployment forgeable.
+    JWT_SECRET = _env("JWT_SECRET")
+    JWT_TTL_HOURS = int(_env("JWT_TTL_HOURS", "12"))
+
     LOG_LEVEL = (_env("LOG_LEVEL", "INFO") or "INFO").upper()
 
     # Which keys each entry point needs. Named so an error can say what to fix.
@@ -85,6 +91,7 @@ class Settings:
         "edgar": ["EDGAR_NAME", "EDGAR_EMAIL"],
         "github": ["GITHUB_TOKEN"],
         "langfuse": ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"],
+        "auth": ["JWT_SECRET"],
     }
 
     def missing(self, *groups: str) -> list[str]:

@@ -306,6 +306,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int]:
 
 def run() -> None:
     configure_logging()
+    settings.require("postgres", "groq", "edgar")
     _set_edgar_identity()
     groq = _groq_client()
 

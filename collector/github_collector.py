@@ -15,9 +15,9 @@ import db
 load_dotenv()
 
 try:  # collector/ on sys.path
-    from settings import configure_logging
+    from settings import configure_logging, settings
 except ImportError:  # imported as collector.<module>
-    from collector.settings import configure_logging
+    from collector.settings import configure_logging, settings
 
 log = logging.getLogger(__name__)
 
@@ -195,6 +195,7 @@ def _process_company(company: dict, g: Github) -> tuple[int, int]:
 
 def run() -> None:
     configure_logging()
+    settings.require("postgres", "github")
     token = os.getenv("GITHUB_TOKEN", "").strip()
     if not token:
         raise EnvironmentError(

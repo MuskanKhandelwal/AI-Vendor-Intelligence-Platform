@@ -133,6 +133,27 @@
     border: 1px dashed var(--border); border-radius: 10px;
   }
   .empty strong { display: block; color: var(--text); font-size: 1.05rem; margin-bottom: 6px; }
+  .gate {
+    max-width: 380px; margin: 56px auto 0;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 26px 26px 22px;
+  }
+  .gate h2 { margin: 0 0 4px; font-size: 1.15rem; color: var(--text-strong); font-weight: 600; }
+  .gate p { margin: 0 0 20px; color: var(--muted); font-size: 0.86rem; }
+  .gate label {
+    display: block; font-size: 0.74rem; font-weight: 600; letter-spacing: .05em;
+    text-transform: uppercase; color: var(--dim); margin: 0 0 6px;
+  }
+  .gate input {
+    width: 100%; font: inherit; font-size: 0.92rem; margin-bottom: 14px;
+    background: #0b1220; color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px; padding: 9px 12px;
+  }
+  .gate input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .gate button { width: 100%; }
+  .gate .err { color: var(--red); font-size: 0.84rem; margin-top: 12px; min-height: 1.1em; }
+  .whoami { font-size: 0.8rem; color: var(--dim); }
+  .whoami b { color: var(--muted); font-weight: 600; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -144,13 +165,26 @@
     <span id="conn" class="chip"><span class="dot"></span><span id="connText">checking…</span></span>
     <span id="count" class="chip count zero">0 pending</span>
     <span class="spacer"></span>
-    <button class="ghost" onclick="load()">Refresh</button>
+    <span id="whoami" class="whoami" hidden></span>
+    <button class="ghost" id="signOutBtn" onclick="signOut()" hidden>Sign out</button>
+    <button class="ghost" id="refreshBtn" onclick="load()" hidden>Refresh</button>
     <button class="ghost" onclick="location.href='index.html'">Search briefs</button>
   </header>
   <p class="sub">
     Briefs flagged because a dimension had no evidence, or a data-quality anomaly was detected.
     Approving records who signed off and what they changed.
   </p>
+
+  <form class="gate" id="gate" onsubmit="return signIn(event)" hidden>
+    <h2>Analyst sign-in</h2>
+    <p>Approving or correcting a brief is restricted to analysts. Reading briefs needs no account.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="primary" type="submit" id="signInBtn">Sign in</button>
+    <div class="err" id="gateErr"></div>
+  </form>
 
   <div id="notice" class="notice">
     <b>API unreachable.</b> Showing sample data so the layout is reviewable.
@@ -163,6 +197,79 @@
 <script>
 const API_BASE = 'http://localhost:8000';
 let OFFLINE = false;
+
+// The token lives in sessionStorage, not localStorage: it dies with the tab,
+// which suits a reviewing session better than a credential that lingers on a
+// shared machine. Wrapped because storage throws in some private windows.
+const TOKEN_KEY = 'vi_token';
+function getToken() { try { return sessionStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
+function setToken(t) { try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+
+function authHeaders() {
+  const t = getToken();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
+
+function showGate(show, who) {
+  document.getElementById('gate').hidden = !show;
+  document.getElementById('list').hidden = show;
+  document.getElementById('count').hidden = show;
+  document.getElementById('refreshBtn').hidden = show;
+  document.getElementById('signOutBtn').hidden = show;
+  const w = document.getElementById('whoami');
+  w.hidden = show;
+  if (!show && who) w.innerHTML = `signed in as <b>${esc(who.email)}</b> · ${esc(who.role)}`;
+}
+
+async function signIn(ev) {
+  ev.preventDefault();
+  const btn = document.getElementById('signInBtn');
+  const err = document.getElementById('gateErr');
+  btn.disabled = true; btn.textContent = 'Signing in…'; err.textContent = '';
+  try {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: document.getElementById('email').value.trim(),
+        password: document.getElementById('password').value,
+      }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || `Sign-in failed (${res.status})`);
+    if (body.role !== 'analyst') throw new Error('This account is a viewer. Reviewing needs an analyst account.');
+    setToken(body.token);
+    document.getElementById('password').value = '';
+    showGate(false, body);
+    await load();
+  } catch (e) {
+    err.textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Sign in';
+  }
+  return false;
+}
+
+function signOut() {
+  setToken(null);
+  document.getElementById('list').innerHTML = '';
+  showGate(true);
+}
+
+async function checkSession() {
+  if (!getToken()) { showGate(true); return false; }
+  try {
+    const res = await fetch(`${API_BASE}/auth/me`, { headers: authHeaders() });
+    if (!res.ok) { setToken(null); showGate(true); return false; }
+    const who = await res.json();
+    showGate(false, who);
+    return true;
+  } catch (e) {
+    // API unreachable: keep the token and let load() show the offline notice.
+    showGate(false, { email: 'unknown', role: 'offline' });
+    return true;
+  }
+}
 
 // Shown when the API is down, so the page is still reviewable. Mirrors the
 // real /review-queue shape: a thin-evidence case and an anomaly case.
@@ -251,7 +358,8 @@ async function load() {
   list.innerHTML = '<div class="empty">Loading…</div>';
   let data;
   try {
-    const res = await fetch(`${API_BASE}/review-queue`);
+    const res = await fetch(`${API_BASE}/review-queue`, { headers: authHeaders() });
+    if (res.status === 401 || res.status === 403) { setToken(null); showGate(true); return; }
     if (!res.ok) throw new Error(res.status);
     data = await res.json();
     setConn(true);
@@ -341,9 +449,12 @@ function card(item) {
     try {
       const res = await fetch(`${API_BASE}/review/${item.id}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ notes: notes || null, brief: edited }),
       });
+      if (res.status === 401 || res.status === 403) {
+        setToken(null); showGate(true); return;
+      }
       if (!res.ok) throw new Error(`API error: ${res.status}`);
       statusEl.textContent = 'Approved';
       statusEl.className = 'status ok';
@@ -360,7 +471,9 @@ function card(item) {
   return el;
 }
 
-document.addEventListener('DOMContentLoaded', load);
+document.addEventListener('DOMContentLoaded', async () => {
+  if (await checkSession()) load();
+});
 </script>
 </body>
 </html>

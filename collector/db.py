@@ -97,6 +97,22 @@ ALTER TABLE brief_cache ADD COLUMN IF NOT EXISTS confidence JSONB;
 ALTER TABLE brief_cache ADD COLUMN IF NOT EXISTS review_notes TEXT;
 ALTER TABLE brief_cache ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP;
 
+-- app_users, not users: Supabase provides its own auth.users in the same
+-- database, and a bare "users" resolves by search_path.
+CREATE TABLE IF NOT EXISTS app_users (
+  id             SERIAL PRIMARY KEY,
+  email          TEXT NOT NULL UNIQUE,
+  password_hash  TEXT NOT NULL,
+  role           TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('viewer', 'analyst')),
+  is_active      BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at     TIMESTAMP DEFAULT NOW()
+);
+
+-- Who signed off, not just that someone did. Without this the audit trail
+-- records a timestamp and notes but no accountable person, which is the
+-- thing a procurement review actually needs.
+ALTER TABLE brief_cache ADD COLUMN IF NOT EXISTS reviewed_by TEXT;
+
 CREATE INDEX IF NOT EXISTS idx_brief_cache_review_status
   ON brief_cache(review_status);
 """

@@ -12,13 +12,16 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 import psycopg2.extras
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from agents.supervisor import generate_brief
 from agents.scoring import get_evidence
 from collector.db import get_connection
+from api.auth import (
+    authenticate, current_user, issue_token, require_analyst,
+)
 
 # Load company names from seed file
 SEED_FILE = Path(__file__).parent.parent / "collector" / "seed_companies.json"
@@ -81,6 +84,29 @@ class ReviewQueueResponse(BaseModel):
 
     items: list[ReviewItem]
     count: int
+
+
+class LoginRequest(BaseModel):
+    """Credentials for POST /auth/login."""
+
+    email: str
+    password: str
+
+
+class LoginResponse(BaseModel):
+    """Issued session token and who it belongs to."""
+
+    token: str
+    email: str
+    role: str
+    expires_in: int
+
+
+class MeResponse(BaseModel):
+    """Who the caller is, for the UI to decide what to show."""
+
+    email: str
+    role: str
 
 
 class ReviewActionRequest(BaseModel):
@@ -296,8 +322,32 @@ async def generate_brief_endpoint(request: BriefRequest):
 # ---------------------------------------------------------------------------
 
 
+@app.post("/auth/login", response_model=LoginResponse)
+async def login(request: LoginRequest):
+    """Exchange email and password for a session token."""
+    user = authenticate(request.email, request.password)
+    if user is None:
+        # One message for both unknown email and wrong password, so the
+        # response does not confirm which addresses are registered.
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    token, expires_in = issue_token(user)
+    log.info("login: %s (%s)", user["email"], user["role"])
+    return {
+        "token": token,
+        "email": user["email"],
+        "role": user["role"],
+        "expires_in": expires_in,
+    }
+
+
+@app.get("/auth/me", response_model=MeResponse)
+async def me(user: dict = Depends(current_user)):
+    """Confirm a stored token is still valid, and report the role."""
+    return {"email": user["email"], "role": user["role"]}
+
+
 @app.get("/review-queue", response_model=ReviewQueueResponse)
-async def review_queue():
+async def review_queue(user: dict = Depends(require_analyst)):
     """List briefs flagged for human review (review_status = 'needs_review')."""
     try:
         conn = get_connection()
@@ -331,7 +381,11 @@ async def review_queue():
 
 
 @app.post("/review/{brief_id}", response_model=BriefResponse)
-async def review_brief(brief_id: int, action: ReviewActionRequest):
+async def review_brief(
+    brief_id: int,
+    action: ReviewActionRequest,
+    user: dict = Depends(require_analyst),
+):
     """Approve (and optionally correct) a flagged brief.
 
     Marks it 'reviewed', records the reviewer's notes and the review time, and
@@ -356,10 +410,11 @@ async def review_brief(brief_id: int, action: ReviewActionRequest):
                     SET review_status = 'reviewed',
                         brief = %s,
                         review_notes = %s,
+                        reviewed_by = %s,
                         reviewed_at = NOW()
                     WHERE id = %s
                     """,
-                    (new_brief, action.notes, brief_id),
+                    (new_brief, action.notes, user["email"], brief_id),
                 )
     except HTTPException:
         raise

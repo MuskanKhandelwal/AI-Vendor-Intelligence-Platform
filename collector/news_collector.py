@@ -482,6 +482,7 @@ def _process_company(company: dict, groq: Groq) -> tuple[int, int, bool, int]:
 
 def run() -> None:
     configure_logging()
+    settings.require("postgres", "groq")
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
         raise EnvironmentError(
